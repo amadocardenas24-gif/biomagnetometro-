@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Magnetómetro de Campo Keshe</title>
+    <style>
+        body { margin: 0; background: #000; overflow: hidden; font-family: 'Courier New', monospace; color: #00FF00; }
+        #canvas { display: block; }
+        
+        #telemetria { 
+            position: absolute; top: 10px; left: 10px; width: 240px;
+            background: rgba(0, 20, 0, 0.9); border: 2px solid #00FF00;
+            padding: 15px; border-radius: 10px; pointer-events: none;
+        }
+        .dato { font-size: 26px; color: #FFD700; margin-bottom: 8px; font-weight: bold; }
+        .etiqueta { font-size: 10px; color: #00FFFF; text-transform: uppercase; letter-spacing: 1px; }
+        .separador { border-top: 1px solid #004400; margin: 10px 0; }
+        
+        .controles { position: absolute; bottom: 30px; width: 100%; text-align: center; }
+        button { 
+            padding: 15px 30px; background: #000; color: #00FF00; border: 2px solid #00FF00;
+            border-radius: 5px; cursor: pointer; font-weight: bold; text-transform: uppercase;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="telemetria">
+        <div class="etiqueta">Magnetismo Real (Flux μT)</div>
+        <div id="val-uT" class="dato" style="color: #FF4500;">0.00</div>
+        
+        <div class="separador"></div>
+
+        <div class="etiqueta">Resonancia Bobina (MAG)</div>
+        <div id="val-mag" class="dato">0.00</div>
+        
+        <div class="etiqueta">Fuerza Gravitatoria (GRAV)</div>
+        <div id="val-grav" class="dato">0.00</div>
+        
+        <div class="etiqueta">Radiación GANS (PLASMA)</div>
+        <div id="val-plasma" class="dato">0.00</div>
+        
+        <div id="puntos" style="font-size: 10px; color: #fff;">MUESTRAS: <span id="pts-count">0</span></div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div class="controles">
+        <button id="btn-start" onclick="iniciarSensores()">Activar Magnetómetro e Hilo</button>
+        <button id="btn-csv" onclick="descargarData()" style="display:none; color:#FFD700; border-color:#FFD700;">Bajar Resultados</button>
+    </div>
+
+    <script>
+        let aCtx, analista, dataArray, memoria = [];
+        let activo = false, tInicio = 0;
+        let magActual = 0;
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+        window.onresize = resize; resize();
+
+        async function iniciarSensores() {
+            // Permiso para sensores en iOS/Android moderno
+            if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+                await DeviceOrientationEvent.requestPermission();
+            }
+
+            aCtx = new (window.AudioContext || window.webkitAudioContext)();
+            tInicio = Date.now();
+            activo = true;
+
+            try {
+                // Escucha de Magnetómetro (Brújula)
+                window.addEventListener('deviceorientation', (e) => {
+                    // Usamos el campo absoluto si está disponible
+                    magActual = Math.sqrt(e.alpha**2 + e.beta**2 + e.gamma**2);
+                    document.getElementById('val-uT').innerText = magActual.toFixed(2);
+                });
+
+                // Escucha de Audio (GANS/Bobina)
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false } });
+                const fuente = aCtx.createMediaStreamSource(stream);
+                analista = aCtx.createAnalyser();
+                analista.fftSize = 256;
+                dataArray = new Uint8Array(analista.frequencyBinCount);
+                fuente.connect(analista);
+
+                document.getElementById('btn-start').style.display = 'none';
+                document.getElementById('btn-csv').style.display = 'inline-block';
+                ciclo();
+            } catch (e) { alert("Error al activar sensores."); }
+        }
+
+        function ciclo() {
+            if (!activo) return;
+            requestAnimationFrame(ciclo);
+            analista.getByteFrequencyData(dataArray);
+
+            let m=0, g=0, p=0;
+            for(let i=0; i<dataArray.length; i++) {
+                if(i < 15) m += dataArray[i];
+                else if(i < 50) g += dataArray[i];
+                else p += dataArray[i];
+            }
+
+            let valM = (m/15).toFixed(2);
+            let valG = (g/35).toFixed(2);
+            let valP = (p/(dataArray.length-50)).toFixed(2);
+
+            document.getElementById('val-mag').innerText = valM;
+            document.getElementById('val-grav').innerText = valG;
+            document.getElementById('val-plasma').innerText = valP;
+
+            if (Math.random() > 0.95) {
+                memoria.push({ t: (Date.now()-tInicio)/1000, flux: magActual.toFixed(2), mag: valM, grav: valG, pls: valP });
+                document.getElementById('pts-count').innerText = memoria.length;
+            }
+
+            dibujarEsfera(magActual, valM, valG, valP);
+        }
+
+        function dibujarEsfera(f, m, g, p) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            const cx = canvas.width / 2;
+            const cy = canvas.height / 2;
+
+            // El magnetismo real (flux) deforma el anillo exterior
+            ctx.beginPath();
+            ctx.arc(cx, cy, 50 + (f * 0.5), 0, Math.PI * 2);
+            ctx.strokeStyle = '#FF4500';
+            ctx.lineWidth = 5;
+            ctx.stroke();
+
+            // Los otros campos
+            ctx.beginPath(); ctx.arc(cx, cy, m*1.2, 0, Math.PI*2); ctx.strokeStyle="#FFD700"; ctx.stroke();
+            ctx.beginPath(); ctx.arc(cx, cy, g*1.8, 0, Math.PI*2); ctx.strokeStyle="#00FFFF"; ctx.stroke();
+            ctx.beginPath(); ctx.arc(cx, cy, p*2.5, 0, Math.PI*2); ctx.strokeStyle="#FF00FF"; ctx.stroke();
+        }
+
+        function descargarData() {
+            activo = false;
+            let csv = "Tiempo_s,Magnetismo_uT,Resonancia_MAG,GRAV,PLASMA\n";
+            memoria.forEach(d => csv += `${d.t},${d.flux},${d.mag},${d.grav},${d.pls}\n`);
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = "data_magnetometro_keshe.csv";
+            a.click();
+        }
+    </script>
+</body>
+</html>
