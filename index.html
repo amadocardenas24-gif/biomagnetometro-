@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sintonizador de Alta Ganancia</title>
+    <style>
+        body { background: #000; color: #00FF00; font-family: monospace; text-align: center; padding: 20px; }
+        .monitor-fuego { 
+            border: 2px solid #FF4500; padding: 30px; background: #100; 
+            border-radius: 50%; width: 200px; height: 200px; margin: 20px auto;
+            display: flex; align-items: center; justify-content: center; font-size: 24px;
+        }
+        .btn-boost { 
+            padding: 25px; width: 100%; background: #FF4500; color: white; 
+            border: none; border-radius: 10px; font-weight: bold; font-size: 18px;
+        }
+    </style>
+</head>
+<body>
+
+    <h2>AMPLIFICADOR DE CAMPO CRUDO</h2>
+    <p style="color: #FFD700;">¡USA AURICULARES O HABRÁ ACOPLE!</p>
+
+    <div id="visual" class="monitor-fuego">0.00 μT</div>
+
+    <button class="btn-boost" onclick="activarSuperOido()">ACTIVAR PRE-AMP (GANANCIA MÁXIMA)</button>
+
+    <script>
+        let aCtx, fuente, gananciaMaestra, compresor;
+
+        async function activarSuperOido() {
+            aCtx = new (window.AudioContext || window.webkitAudioContext)();
+            
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ 
+                    audio: { 
+                        echoCancellation: false, 
+                        noiseSuppression: false, 
+                        autoGainControl: false // Desactivamos el control automático del móvil
+                    } 
+                });
+
+                fuente = aCtx.createMediaStreamSource(stream);
+                
+                // 1. EL BOOST: Ganancia masiva para escuchar la bobina
+                gananciaMaestra = aCtx.createGain();
+                gananciaMaestra.gain.value = 40.0; // Aumento de potencia cruda
+
+                // 2. COMPRESOR: Levanta los sonidos minúsculos de los GANS
+                compresor = aCtx.createDynamicsCompressor();
+                compresor.threshold.setValueAtTime(-50, aCtx.currentTime);
+                compresor.knee.setValueAtTime(40, aCtx.currentTime);
+                compresor.ratio.setValueAtTime(12, aCtx.currentTime);
+                compresor.attack.setValueAtTime(0, aCtx.currentTime);
+                compresor.release.setValueAtTime(0.25, aCtx.currentTime);
+
+                // Conexión en cadena: Micrófono -> Ganancia -> Compresor -> Oído
+                fuente.connect(gananciaMaestra);
+                gananciaMaestra.connect(compresor);
+                compresor.connect(aCtx.destination);
+
+                // Lectura de magnetómetro simultánea
+                window.addEventListener('deviceorientation', (e) => {
+                    let flux = Math.sqrt(e.alpha**2 + e.beta**2 + e.gamma**2);
+                    document.getElementById('visual').innerText = flux.toFixed(2) + " μT";
+                });
+
+                document.querySelector('.btn-boost').innerText = "ESCUCHANDO CAMPO...";
+                document.querySelector('.btn-boost').style.background = "#006400";
+            } catch (e) { alert("Error: Conecta auriculares."); }
+        }
+    </script>
+</body>
+</html>
